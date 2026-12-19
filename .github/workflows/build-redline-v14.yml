@@ -1,0 +1,457 @@
+name: Build CDC REDLINE V14 APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-redline-v14.yml'
+      - 'index.html'
+      - 'CDC_REDLINE_V14_index.html'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Prepare Android application
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p app/assets
+          mkdir -p app/src/com/cdc/redline/v14
+          mkdir -p app/res/drawable
+          mkdir -p build/classes build/dex
+
+          if [ -f CDC_REDLINE_V14_index.html ]; then
+            cp CDC_REDLINE_V14_index.html app/assets/index.html
+          else
+            cp index.html app/assets/index.html
+          fi
+
+          cat > app/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="com.cdc.redline.v14"
+              android:versionCode="14"
+              android:versionName="14.0">
+
+              <uses-sdk android:minSdkVersion="23"
+                  android:targetSdkVersion="34"/>
+
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+              <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+
+              <queries>
+                  <intent>
+                      <action android:name="android.intent.action.MAIN"/>
+                      <category android:name="android.intent.category.LAUNCHER"/>
+                  </intent>
+              </queries>
+
+              <application
+                  android:label="CDC REDLINE V14"
+                  android:icon="@drawable/redline"
+                  android:theme="@android:style/Theme.Material.NoActionBar"
+                  android:allowBackup="false"
+                  android:usesCleartextTraffic="false">
+
+                  <activity android:name=".MainActivity"
+                      android:exported="true">
+
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/res/drawable/redline.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="320"
+              android:viewportHeight="320">
+              <path android:fillColor="#080406"
+                  android:pathData="M0,0H320V320H0Z"/>
+              <group android:translateY="38">
+                  <path android:fillColor="#501022"
+                      android:pathData="M160,4 L174,23 L174,51 L204,51 L224,65 L204,79 L174,79 L174,221 L160,239 L146,221 L146,79 L116,79 L96,65 L116,51 L146,51 L146,23 Z"/>
+                  <path android:fillColor="#ff003c"
+                      android:pathData="M160,10 L166,22 L166,59 L204,59 L216,65 L204,71 L166,71 L166,221 L160,233 L154,221 L154,71 L116,71 L104,65 L116,59 L154,59 L154,22 Z"/>
+                  <path android:fillColor="#ff79aa"
+                      android:pathData="M160,10 L163.3,22 L163.3,61.7 L204,61.7 L216,65 L204,68.3 L163.3,68.3 L163.3,221 L160,233 L156.7,221 L156.7,68.3 L116,68.3 L104,65 L116,61.7 L156.7,61.7 L156.7,22 Z"/>
+                  <path android:fillColor="#fff0f8"
+                      android:pathData="M160,10 L160.72,22 L160.72,64.28 L204,64.28 L216,65 L204,65.72 L160.72,65.72 L160.72,221 L160,233 L159.28,221 L159.28,65.72 L116,65.72 L104,65 L116,64.28 L159.28,64.28 L159.28,22 Z"/>
+              </group>
+          </vector>
+          EOF
+
+          cat > app/src/com/cdc/redline/v14/MainActivity.java <<'EOF'
+          package com.cdc.redline.v14;
+
+          import android.Manifest;
+          import android.app.*;
+          import android.content.*;
+          import android.content.pm.*;
+          import android.graphics.Color;
+          import android.net.Uri;
+          import android.os.*;
+          import android.webkit.*;
+          import java.io.*;
+          import java.util.*;
+
+          public class MainActivity extends Activity {
+
+              private WebView web;
+              private GeolocationPermissions.Callback gpsCallback;
+              private String gpsOrigin;
+              private static final String ORIGIN =
+                  "https://cdc-redline.local";
+
+              @Override
+              public void onCreate(Bundle state) {
+                  super.onCreate(state);
+
+                  getWindow().setStatusBarColor(Color.rgb(8,4,6));
+                  getWindow().setNavigationBarColor(Color.rgb(8,4,6));
+
+                  web = new WebView(this);
+                  web.setBackgroundColor(Color.rgb(8,4,6));
+                  setContentView(web);
+
+                  WebSettings settings = web.getSettings();
+                  settings.setJavaScriptEnabled(true);
+                  settings.setDomStorageEnabled(true);
+                  settings.setGeolocationEnabled(true);
+                  settings.setAllowFileAccess(false);
+                  settings.setAllowContentAccess(false);
+                  settings.setMixedContentMode(
+                      WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+
+                  web.addJavascriptInterface(
+                      new Bridge(), "CDCAndroid");
+
+                  web.setWebViewClient(new WebViewClient() {
+
+                      @Override
+                      public WebResourceResponse shouldInterceptRequest(
+                          WebView view, WebResourceRequest request) {
+
+                          Uri uri = request.getUrl();
+
+                          if (ORIGIN.equals(
+                              uri.getScheme()+"://"+uri.getHost())) {
+
+                              try {
+                                  if ("/index.html".equals(uri.getPath())) {
+                                      return new WebResourceResponse(
+                                          "text/html",
+                                          "UTF-8",
+                                          getAssets().open("index.html"));
+                                  }
+                              } catch (IOException ignored) {}
+
+                              return new WebResourceResponse(
+                                  "text/plain",
+                                  "UTF-8",
+                                  new ByteArrayInputStream(new byte[0]));
+                          }
+                          return null;
+                      }
+
+                      @Override
+                      public boolean shouldOverrideUrlLoading(
+                          WebView view, WebResourceRequest request) {
+
+                          Uri uri = request.getUrl();
+
+                          if (ORIGIN.equals(
+                              uri.getScheme()+"://"+uri.getHost())
+                              && "/index.html".equals(uri.getPath())) {
+                              return false;
+                          }
+
+                          if (request.isForMainFrame()) {
+                              openExternal(uri);
+                          }
+
+                          return true;
+                      }
+
+                      @Override
+                      public void onPageFinished(
+                          WebView view, String url) {
+
+                          if (!url.equals(ORIGIN+"/index.html")) return;
+
+                          view.evaluateJavascript(
+                              "(function(){"+
+                              "document.addEventListener('click',function(e){"+
+                              "var t=e.target.closest('[data-panel]');"+
+                              "if(!t)return;"+
+                              "var k=t.dataset.panel;"+
+                              "if(['apps','michelle','exit'].includes(k)){"+
+                              "e.preventDefault();"+
+                              "e.stopImmediatePropagation();"+
+                              "CDCAndroid.action(k);"+
+                              "}},true);"+
+                              "var b=document.getElementById('battery');"+
+                              "function battery(){if(b)b.textContent="+
+                              "'BAT '+CDCAndroid.battery()+'%'}"+
+                              "battery();setInterval(battery,30000);"+
+                              "})();", null);
+                      }
+                  });
+
+                  web.setWebChromeClient(new WebChromeClient() {
+
+                      @Override
+                      public void onGeolocationPermissionsShowPrompt(
+                          String origin,
+                          GeolocationPermissions.Callback callback) {
+
+                          if (!ORIGIN.equals(origin)
+                              && !(ORIGIN+"/").equals(origin)) {
+                              callback.invoke(origin,false,false);
+                              return;
+                          }
+
+                          if (hasLocation()) {
+                              callback.invoke(origin,true,false);
+                              return;
+                          }
+
+                          gpsOrigin = origin;
+                          gpsCallback = callback;
+
+                          requestPermissions(new String[]{
+                              Manifest.permission.ACCESS_FINE_LOCATION,
+                              Manifest.permission.ACCESS_COARSE_LOCATION
+                          },12);
+                      }
+                  });
+
+                  web.loadUrl(ORIGIN+"/index.html");
+              }
+
+              private boolean hasLocation() {
+                  return checkSelfPermission(
+                      Manifest.permission.ACCESS_FINE_LOCATION
+                  ) == PackageManager.PERMISSION_GRANTED
+                  || checkSelfPermission(
+                      Manifest.permission.ACCESS_COARSE_LOCATION
+                  ) == PackageManager.PERMISSION_GRANTED;
+              }
+
+              @Override
+              public void onRequestPermissionsResult(
+                  int code, String[] permissions, int[] results) {
+
+                  super.onRequestPermissionsResult(
+                      code,permissions,results);
+
+                  if (code == 12 && gpsCallback != null) {
+                      gpsCallback.invoke(
+                          gpsOrigin,hasLocation(),false);
+                      gpsCallback = null;
+                  }
+              }
+
+              private void openExternal(Uri uri) {
+                  String scheme = uri.getScheme();
+
+                  if (!"https".equals(scheme)
+                      && !"sms".equals(scheme)
+                      && !"smsto".equals(scheme)) return;
+
+                  try {
+                      startActivity(new Intent(
+                          "sms".equals(scheme)
+                          || "smsto".equals(scheme)
+                          ? Intent.ACTION_SENDTO
+                          : Intent.ACTION_VIEW,uri));
+                  } catch (ActivityNotFoundException e) {
+                      new AlertDialog.Builder(this)
+                          .setMessage("No installed app can open this action.")
+                          .setPositiveButton("OK",null)
+                          .show();
+                  }
+              }
+
+              public class Bridge {
+
+                  @JavascriptInterface
+                  public int battery() {
+                      BatteryManager manager =
+                          (BatteryManager)getSystemService(BATTERY_SERVICE);
+
+                      return manager.getIntProperty(
+                          BatteryManager.BATTERY_PROPERTY_CAPACITY);
+                  }
+
+                  @JavascriptInterface
+                  public void action(String key) {
+                      runOnUiThread(() -> {
+                          switch (key) {
+                              case "apps":
+                                  showApps();
+                                  break;
+                              case "michelle":
+                                  openExternal(Uri.parse("sms:"));
+                                  break;
+                              case "exit":
+                                  finish();
+                                  break;
+                          }
+                      });
+                  }
+              }
+
+              private void showApps() {
+                  PackageManager pm = getPackageManager();
+
+                  Intent query = new Intent(Intent.ACTION_MAIN);
+                  query.addCategory(Intent.CATEGORY_LAUNCHER);
+
+                  List<ResolveInfo> apps =
+                      pm.queryIntentActivities(query,0);
+
+                  Collections.sort(apps,(a,b) ->
+                      a.loadLabel(pm).toString().compareToIgnoreCase(
+                          b.loadLabel(pm).toString()));
+
+                  String[] names = new String[apps.size()];
+
+                  for (int i=0;i<apps.size();i++) {
+                      names[i] = apps.get(i).loadLabel(pm).toString();
+                  }
+
+                  new AlertDialog.Builder(this)
+                      .setTitle("CDC // APPLICATIONS")
+                      .setItems(names,(dialog,i) -> {
+                          ResolveInfo app = apps.get(i);
+
+                          Intent launch = new Intent(Intent.ACTION_MAIN);
+                          launch.addCategory(Intent.CATEGORY_LAUNCHER);
+
+                          launch.setClassName(
+                              app.activityInfo.packageName,
+                              app.activityInfo.name);
+
+                          try {
+                              startActivity(launch);
+                          } catch (Exception ignored) {}
+                      })
+                      .setNegativeButton("CANCEL",null)
+                      .show();
+              }
+
+              @Override
+              public void onBackPressed() {
+                  if (web.canGoBack()) {
+                      web.goBack();
+                  } else {
+                      super.onBackPressed();
+                  }
+              }
+
+              @Override
+              protected void onDestroy() {
+                  if (web != null) {
+                      web.destroy();
+                      web = null;
+                  }
+                  super.onDestroy();
+              }
+          }
+          EOF
+
+      - name: Compile and sign REDLINE V14
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+
+          test -n "$SDK"
+
+          BT="$SDK/build-tools/35.0.0"
+          JAR="$SDK/platforms/android-35/android.jar"
+
+          if [ ! -x "$BT/aapt2" ] || [ ! -f "$JAR" ]; then
+            sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          fi
+
+          "$BT/aapt2" compile \
+            --dir app/res \
+            -o build/res.zip
+
+          "$BT/aapt2" link \
+            -o build/base.apk \
+            -I "$JAR" \
+            --manifest app/AndroidManifest.xml \
+            -A app/assets \
+            build/res.zip
+
+          javac --release 8 \
+            -classpath "$JAR" \
+            -d build/classes \
+            app/src/com/cdc/redline/v14/MainActivity.java
+
+          jar cf build/classes.jar -C build/classes .
+
+          "$BT/d8" \
+            --min-api 23 \
+            --lib "$JAR" \
+            --output build/dex \
+            build/classes.jar
+
+          cp build/base.apk build/unsigned.apk
+
+          (cd build/dex && zip -q ../unsigned.apk classes.dex)
+
+          "$BT/zipalign" -f 4 \
+            build/unsigned.apk \
+            build/aligned.apk
+
+          keytool -genkeypair \
+            -keystore build/test-signing.jks \
+            -storepass android \
+            -keypass android \
+            -alias redline \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 3650 \
+            -dname "CN=CDC REDLINE V14 Test"
+
+          "$BT/apksigner" sign \
+            --ks build/test-signing.jks \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --out CDC-REDLINE-V14.apk \
+            build/aligned.apk
+
+          "$BT/apksigner" verify --verbose CDC-REDLINE-V14.apk
+
+      - name: Upload APK download
+        uses: actions/upload-artifact@v4
+        with:
+          name: CDC-REDLINE-V14-APK
+          path: CDC-REDLINE-V14.apk
+          if-no-files-found: error
